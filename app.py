@@ -6,6 +6,7 @@ Step-11/XRV prediction outputs are not shown to avoid conflicting scores.
 """
 from __future__ import annotations
 
+import html
 import io
 import time
 from datetime import datetime
@@ -170,6 +171,22 @@ def classify_flag(name: str, score: float) -> str:
     cutoff = EXPLORATORY_CUTOFFS[name]
     return ("Above exploratory validation cutoff — review" if score >= cutoff
             else "Below exploratory cutoff — does NOT rule out")
+
+
+def render_html_table(headers, rows):
+    """Small static UI table; avoids Streamlit/PyArrow dataframe conversion."""
+    th = "".join(f"<th>{html.escape(str(x))}</th>" for x in headers)
+    tr = []
+    for row in rows:
+        cells = "".join(f"<td>{html.escape(str(x))}</td>" for x in row)
+        tr.append(f"<tr>{cells}</tr>")
+    body = "".join(tr)
+    return (
+        "<div style='overflow-x:auto;border:1px solid #dbe3ec;border-radius:10px;margin:.4rem 0 1rem;'>"
+        "<table style='border-collapse:collapse;width:100%;font-size:.88rem;background:#fff;'>"
+        f"<thead><tr style='background:#eaf3f8;text-align:left;'>{th}</tr></thead>"
+        f"<tbody>{body}</tbody></table></div>"
+    )
 
 
 def make_final_pdf(original: Image.Image, filename: str, scores: dict,
@@ -377,18 +394,20 @@ with t3:
     st.write("Heatmap region is not a lesion mask, anatomical localization, or validated explanation.")
 
 st.markdown("**Ensemble members**")
-st.table([{"Member": i + 1, "Architecture": arch, "Checkpoint": Path(path).name}
-          for i, (arch, path) in enumerate(MEMBERS)])
+_member_rows = [[i + 1, arch, Path(path).name] for i, (arch, path) in enumerate(MEMBERS)]
+st.markdown(render_html_table(["Member", "Architecture", "Checkpoint"], _member_rows), unsafe_allow_html=True)
 
 st.markdown("**Official held-out benchmark (test set; unrelated to this uploaded image)**")
-st.table([
-    {"Target": name, "Image AUROC [95% CI]": f"{stats['image_auroc']:.3f} [{stats['image_ci']}]",
-     "Image AUPRC": f"{stats['image_auprc']:.3f}",
-     "Patient-max AUROC [95% CI]": f"{stats['patient_max_auroc']:.3f} [{stats['patient_ci']}]",
-     "Patient-max AUPRC": f"{stats['patient_max_auprc']:.3f}",
-     "Test positives": f"{stats['test_positive_images']} images / {stats['test_positive_patients']} patients"}
+_benchmark_rows = [
+    [name, f"{stats['image_auroc']:.3f} [{stats['image_ci']}]", f"{stats['image_auprc']:.3f}",
+     f"{stats['patient_max_auroc']:.3f} [{stats['patient_ci']}]", f"{stats['patient_max_auprc']:.3f}",
+     f"{stats['test_positive_images']} images / {stats['test_positive_patients']} patients"]
     for name, stats in OFFICIAL_TEST_STATS.items()
-])
+]
+st.markdown(render_html_table(
+    ["Target", "Image AUROC [95% CI]", "Image AUPRC", "Patient-max AUROC [95% CI]", "Patient-max AUPRC", "Test positives"],
+    _benchmark_rows,
+), unsafe_allow_html=True)
 st.warning("NIH labels are report-derived weak labels: an unannotated finding is not a verified negative. "
             "A low score cannot rule out disease. This research prototype must not guide care without qualified clinician review.")
 
