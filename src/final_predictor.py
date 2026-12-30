@@ -27,7 +27,8 @@ import torch
 from src.model import create_model as create_baseline
 from src.model_experiment05 import create_model as create_exactnet_v1
 from src.model_experiment08 import create_model as create_exactnet_relu
-from src.training_config import DEVICE
+# Final inference is CPU-deployable and avoids importing training config side effects.
+DEVICE = torch.device("cpu")
 
 def _resolve(deploy_name, full_rel):
     """Prefer weights-only deploy copy (models_deploy/, GitHub-safe)."""

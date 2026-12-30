@@ -1,29 +1,9 @@
-# =====================================================================
-# EXACT-CXR — Python Dependencies (Streamlit Cloud / GitHub ready)
-# Pinned to verified local versions (2026-12-29). CPU-only torch wheels
-# are used on Streamlit Community Cloud by default.
-# =====================================================================
-
-# ---------- Web application ----------
+# EXACT-CXR final Streamlit interface dependencies (Python 3.12, CPU)
+# Minimal runtime set: the final UI does not load the legacy XRV/Pickle engine.
 streamlit==1.45.1
-
-# ---------- Deep learning (CPU) ----------
 torch==2.14.1
 torchvision==0.29.1
-torchxrayvision
-
-# ---------- Imaging / scientific ----------
 numpy==1.26.4
-pandas==2.2.3
 pillow
-matplotlib
-scipy
-scikit-learn==1.6.1
-scikit-image==0.25.0
 opencv-python-headless==4.11.0.86
-
-# ---------- PDF report generation ----------
 reportlab
-
-# ---------- Optional: SVG logo rasterization ----------
-cairosvg
