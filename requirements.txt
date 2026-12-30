@@ -13,14 +13,14 @@ torchvision==0.29.1
 torchxrayvision
 
 # ---------- Imaging / scientific ----------
-numpy
+numpy==1.26.4
 pandas==2.2.3
 pillow
 matplotlib
 scipy
 scikit-learn==1.6.1
 scikit-image==0.25.0
-opencv-python-headless==5.0.0
+opencv-python-headless==4.11.0.86
 
 # ---------- PDF report generation ----------
 reportlab

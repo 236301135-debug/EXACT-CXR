@@ -186,6 +186,15 @@ Exp14 seed123 completed via valid-checkpoint resume (best ep5: image
 patient-mean Cardiomegaly 0.913 — best validation composite.**
 Not test-evaluated (E official). Disk recovered to ~2 GB free.
 
+## 7m. Streamlit Cloud dependency fix (2026-12-30)
+
+Cloud deploy log showed `opencv-python-headless==5.0.0` unavailable. Fixed
+requirements to available `opencv-python-headless==4.11.0.86`, pinned
+`numpy==1.26.4` (Cloud Python 3.12 wheel verified), and runtime 3.12.
+Local Python 3.13 dry-run cannot build NumPy 1.26.4 (no 3.13 wheel), but
+Streamlit's Python 3.12 wheel resolution was explicitly verified via
+`pip download --python-version 312 --platform manylinux2014_x86_64`.
+
 ## 7j. FINALISATION (2026-12-28)
 
 Project frozen. Official predictor = Ensemble E via

@@ -40,7 +40,7 @@ This repo is ready for [share.streamlit.io](https://share.streamlit.io):
 
 1. Push to GitHub (`main` branch, `app.py` at repo root).
 2. New app → select repo/branch → main file `app.py`. Runtime is pinned
-   via `runtime.txt` (Python 3.11); deps via `requirements.txt`.
+   via `runtime.txt` (Python 3.12; matches the current Cloud runtime); deps via `requirements.txt`.
 3. Weights-only copies of the 8 final checkpoints live in
    `models_deploy/` (~30 MB each, GitHub-safe) and are loaded
    automatically (full training checkpoints are the local fallback).
