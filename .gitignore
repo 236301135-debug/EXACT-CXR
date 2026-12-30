@@ -34,6 +34,10 @@ outputs/organized/04_training_data/
 outputs/organized/06_architecture/*.py
 outputs/06_architecture_organized/
 
+# Local safety backups (not deploy source)
+app_backup_*.py
+*_backup_before_*.py
+
 # Python caches
 __pycache__/
 *.py[cod]

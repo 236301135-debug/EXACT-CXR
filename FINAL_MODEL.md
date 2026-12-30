@@ -57,10 +57,12 @@ Page order: model/about card + benchmark summary at top → uploader →
 original X-ray + two Grad-CAM attention overlays with coarse image-region
 text → technical details directly below (not collapsed) → final Ensemble E
 PDF download. Sidebar threshold/calibration controls remain in expanders.
-The heatmaps are attention regions, not lesion segmentation; zone labels say
-image-region only (not anatomical lung localization). Verified with a real
-X-ray upload in browser: all output sections visible in order, final PDF
-successfully downloaded (295 KB), no browser console errors.
+The heatmaps are attention regions, not lesion segmentation; the 3×3 image-grid
+hotspot box is coarse and not validated anatomical localization. Scores are
+uncalibrated. Validation-derived cutoffs are exploratory flags only; “not
+flagged” must never be shown/interpreted as “no disorder” or a rule-out.
+Verified with real X-ray browser upload: disclaimer, final scores, overlays,
+technical details, and final PDF all displayed/downloaded; no console errors.
 (Previous version below, kept for history:)
 
 ### App interface (`app.py`, updated 2026-12-28)

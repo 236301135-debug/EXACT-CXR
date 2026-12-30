@@ -38,8 +38,9 @@ Upload a frontal chest X-ray (PNG/JPG/TIF). The UI order is:
 5. Technical details shown directly below (not hidden in an expander).
 6. Downloadable final Ensemble E PDF with scores and heatmaps.
 
-Heatmaps indicate model-attention regions; they are not lesion segmentations
-or confirmed anatomical findings.
+Heatmaps show coarse 3×3 image-grid model-attention regions, not lesion
+segmentations or confirmed anatomical findings. Scores are uncalibrated;
+“not flagged” is not a no-disorder classification and must not rule out disease.
 
 ## ☁️ Deploy on Streamlit Community Cloud
 
@@ -51,26 +52,25 @@ This repo is ready for [share.streamlit.io](https://share.streamlit.io):
 3. Weights-only copies of the 8 final checkpoints live in
    `models_deploy/` (~30 MB each, GitHub-safe) and are loaded
    automatically (full training checkpoints are the local fallback).
-4. The Step-11 Pneumonia scaler/classifier uses portable JSON
-   (`outputs/step11_pneumonia_xrv_feature_lr.json`) to avoid NumPy pickle
-   ABI errors; the legacy pickle remains a local fallback.
+4. The final app uses the portable weights-only checkpoints in `models_deploy/`;
+   it does not load the legacy Step-11 NumPy/sklearn pickle or initialize the
+   old TorchXRayVision model. This avoids the NumPy pickle incompatibility and
+   reduces startup memory.
 
-Note: Cloud instances have limited RAM (~1 GB class). The app loads the
-Step-11 XRV model plus the 8-member ensemble on first upload; if memory
-becomes an issue, deploy Ensemble E only by trimming `FINAL_MEMBERS`
-to a subset in `app.py`.
+Note: Cloud instances have limited RAM. The final app loads the 8-member
+Ensemble E (about 240 MB of checkpoint files) on first upload.
 
 ## Project structure
 
 ```
-app.py                  # Streamlit app (final UI + Step-11 engine)
+app.py                  # Final-only Streamlit UI (scores, attention maps, technical details, PDF)
 src/final_predictor.py  # Official Ensemble E inference module
 src/model*.py           # DenseNet121 baseline / EXACT-Net v1 / +ReLU
 src/train_*.py          # Trainers (Exp06-16 lineage, resume-capable)
 src/evaluate*.py        # Evaluators (image + patient, bootstrap CIs)
 src/dataset*.py, dataloaders*.py, augmentation.py, training_config.py
 models_deploy/          # Weights-only final checkpoints (tracked, ~30MB ea)
-outputs/step11_*        # Small Step-11 app artifacts (tracked)
+outputs/step11_*        # Legacy artifacts retained for research provenance; final app does not load them
 outputs/organized/      # Curated reports/results (05_results tracked)
 data/                   # Local only (gitignored): images + manifests
 FINAL_MODEL.md  BEST_RESULTS_MATRIX.md  FINAL_REPORT.md
