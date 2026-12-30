@@ -29,10 +29,17 @@ pip install -r requirements.txt
 streamlit run app.py
 ```
 
-Upload a frontal chest X-ray (PNG/JPG/TIF). The clean UI shows, first:
-final Pneumonia/Cardiomegaly scores, the input image, and per-disease
-defect-location heatmaps (Grad-CAM). Legacy Step-11 panels are collapsed
-under "Technical details".
+Upload a frontal chest X-ray (PNG/JPG/TIF). The UI order is:
+1. Model details and benchmark summary at the top.
+2. X-ray uploader.
+3. A 5-second research-use disclaimer immediately after upload.
+4. Final Ensemble E Pneumonia/Cardiomegaly scores, original X-ray, and two
+   Grad-CAM attention heatmaps with coarse image-region labels.
+5. Technical details shown directly below (not hidden in an expander).
+6. Downloadable final Ensemble E PDF with scores and heatmaps.
+
+Heatmaps indicate model-attention regions; they are not lesion segmentations
+or confirmed anatomical findings.
 
 ## ☁️ Deploy on Streamlit Community Cloud
 

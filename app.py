@@ -1496,13 +1496,8 @@ with st.sidebar:
     </div>
     """, unsafe_allow_html=True)
 
-    st.markdown("<div class='side-section'>🏆 Display — Final Results First</div>", unsafe_allow_html=True)
-    clean_view = st.checkbox(
-        "Clean view: FINAL results only at top",
-        value=True,
-        help="ON (default): scores + localization images first; Step-11 technical "
-             "panels collapsed below. OFF: classic full dashboard order.",
-    )
+    st.markdown("<div class='side-section'>🏆 Final Results View</div>", unsafe_allow_html=True)
+    clean_view = True  # fixed order: final results first, technical details directly below
 
     with st.expander("Safety thresholds (Step-11 gate)", expanded=False):
         t_qual = st.slider("Min Image Quality (T_qual)", 0.0, 1.0, 0.45, 0.05)
@@ -1683,9 +1678,67 @@ def cam_zone_text(cam):
     if len(xs) == 0:
         return "No focal hotspot above display threshold."
     cx, cy = float(xs.mean()) / w, float(ys.mean()) / h
-    side = "left" if cx < 0.42 else ("right" if cx > 0.58 else "central")
+    side = "image-left" if cx < 0.42 else ("image-right" if cx > 0.58 else "image-center")
     vert = "upper" if cy < 0.38 else ("lower" if cy > 0.62 else "mid")
-    return f"Hotspot centroid: {vert}-{side} lung zone (x={cx:.2f}, y={cy:.2f})."
+    return f"Attention hotspot: {vert}, {side} image region (x={cx:.2f}, y={cy:.2f}); not a lesion boundary."
+
+
+def generate_final_ensemble_pdf(original_pil, pneumo_prob, cardio_prob,
+                                img_resized, cam_pneumo, cam_cardio,
+                                zone_pneumo, zone_cardio, image_name):
+    """Concise PDF of official Ensemble E scores + its two localization maps."""
+    buffer = io.BytesIO()
+    doc = SimpleDocTemplate(
+        buffer, pagesize=A4, rightMargin=18*mm, leftMargin=18*mm,
+        topMargin=18*mm, bottomMargin=18*mm,
+        title="EXACT-CXR — Final Ensemble E Research Report",
+        author="EXACT-CXR",
+    )
+    styles = getSampleStyleSheet()
+    story = [
+        Paragraph("EXACT-CXR · EXACT-Net", styles["Title"]),
+        Paragraph("Official final predictor: Ensemble E (8-checkpoint average)", styles["Heading2"]),
+        Paragraph(
+            "Research-use prototype only. Scores are not diagnoses or calibrated clinical risks. "
+            "Heatmaps show model attention, not confirmed lesions or segmentations.",
+            styles["BodyText"],
+        ),
+        Spacer(1, 10),
+        Paragraph(f"Input file: {str(image_name)}", styles["BodyText"]),
+        Spacer(1, 8),
+    ]
+    score_table = Table([
+        ["Finding", "Ensemble E score"],
+        ["Pneumonia", f"{pneumo_prob:.1%}"],
+        ["Cardiomegaly", f"{cardio_prob:.1%}"],
+    ], colWidths=[75*mm, 75*mm])
+    score_table.setStyle(TableStyle([
+        ("BACKGROUND", (0,0), (-1,0), BRAND_BLUE_DARK),
+        ("TEXTCOLOR", (0,0), (-1,0), colors.white),
+        ("FONTNAME", (0,0), (-1,0), "Helvetica-Bold"),
+        ("GRID", (0,0), (-1,-1), 0.5, BRAND_SLATE_LIGHT),
+        ("BACKGROUND", (0,1), (-1,-1), BRAND_BG_LIGHT),
+        ("PADDING", (0,0), (-1,-1), 8),
+    ]))
+    story += [score_table, Spacer(1, 14), Paragraph("Input X-ray", styles["Heading2"])]
+
+    def as_rgb_bytes(arr01):
+        return numpy_to_pil_bytes(np.uint8(np.clip(arr01, 0, 1) * 255))
+
+    original_rgb = cv2.resize(np.array(make_display_image(original_pil).convert("RGB")), (224,224)) / 255.0
+    story.append(RLImage(as_rgb_bytes(original_rgb), width=72*mm, height=72*mm))
+    story += [Spacer(1, 10), Paragraph("Pneumonia — attention heatmap", styles["Heading2"]),
+              RLImage(as_rgb_bytes(blend_heatmap(img_resized, cam_pneumo)), width=72*mm, height=72*mm),
+              Paragraph(zone_pneumo, styles["BodyText"]), Spacer(1, 8),
+              Paragraph("Cardiomegaly — attention heatmap", styles["Heading2"]),
+              RLImage(as_rgb_bytes(blend_heatmap(img_resized, cam_cardio)), width=72*mm, height=72*mm),
+              Paragraph(zone_cardio, styles["BodyText"]), Spacer(1, 12),
+              Paragraph("Model benchmark (held-out study test set; not this uploaded image): "
+                        "image AUROC 0.719 Pneumonia / 0.833 Cardiomegaly; patient-max "
+                        "AUROC 0.840 / 0.883.", styles["BodyText"])]
+    doc.build(story)
+    buffer.seek(0)
+    return buffer
 
 
 # =====================================================================
@@ -1707,9 +1760,28 @@ st.markdown(f"""
 """, unsafe_allow_html=True)
 
 st.caption(
-    "Research-use tool · Not a certified medical device · "
-    "Full clinical disclaimer will be presented after you upload a radiograph."
+    "Research-use prototype · Not for diagnosis or treatment decisions · "
+    "Predictions require qualified clinician review."
 )
+
+st.markdown("""
+<div class="clinical-card" style="margin: 14px 0 20px 0;">
+  <div class="card-head"><span class="card-title">About the final model</span></div>
+  <div style="font-size:0.92rem; line-height:1.6; color:#334155;">
+    <strong>EXACT-Net · Official predictor: Ensemble E</strong><br>
+    Eight model checkpoints combined for two research scores: Pneumonia and Cardiomegaly.
+    After upload, the page shows the input X-ray, each score, and model-attention heatmaps.
+    The heatmaps highlight influential regions; they are not lesion segmentations.
+  </div>
+  <div style="display:grid; grid-template-columns:repeat(auto-fit,minmax(170px,1fr)); gap:8px; margin-top:12px;">
+    <div><span class="metric-label">Held-out image AUROC</span><br><strong>Pneumonia 0.719 · Cardiomegaly 0.833</strong></div>
+    <div><span class="metric-label">Held-out patient-max AUROC</span><br><strong>Pneumonia 0.840 · Cardiomegaly 0.883</strong></div>
+  </div>
+  <div style="font-size:0.78rem; color:#64748b; margin-top:10px;">
+    Benchmark results are from the project test set. They do not guarantee performance on an uploaded image.
+  </div>
+</div>
+""", unsafe_allow_html=True)
 
 uploaded_file = st.file_uploader(
     "Upload Frontal Chest Radiograph (PNG / JPG / JPEG / TIF)",
@@ -1722,8 +1794,15 @@ uploaded_file = st.file_uploader(
 # MAIN FLOW
 # =====================================================================
 if uploaded_file is not None:
+    # Show the user disclaimer immediately after upload, before model processing.
+    _run_id = f"{uploaded_file.name}_{uploaded_file.size}"
+    _disclaimer_key = f"disclaimer_shown_for_{_run_id}"
+    if not st.session_state.get(_disclaimer_key, False):
+        show_disclaimer_overlay(duration_seconds=5)
+        st.session_state[_disclaimer_key] = True
+
     try:
-        with st.spinner("Executing Quality Gate, TorchXRayVision Inference & Attribution Stability Analysis..."):
+        with st.spinner("Analyzing X-ray with the final model and generating results..."): 
             # Preprocess
             original_pil, processed_array, image_tensor = preprocess_xray_step11(uploaded_file)
             display_pil = make_display_image(original_pil)
@@ -1782,13 +1861,6 @@ if uploaded_file is not None:
                 )
             is_accepted = len(rejection_reasons) == 0
 
-        # Show disclaimer once per unique upload
-        _run_id = f"{uploaded_file.name}_{uploaded_file.size}"
-        _disclaimer_key = f"disclaimer_shown_for_{_run_id}"
-        if not st.session_state.get(_disclaimer_key, False):
-            show_disclaimer_overlay(duration_seconds=5)
-            st.session_state[_disclaimer_key] = True
-
         if st.session_state.get("toast_fired_for") != _run_id:
             st.toast("Analysis complete — results ready below.", icon="✅")
             st.session_state["toast_fired_for"] = _run_id
@@ -1817,7 +1889,21 @@ if uploaded_file is not None:
                     _cam_cardio = final_gradcam(_final_models[0], _final_tensor, 1)
                     _zone_pneu = cam_zone_text(_cam_pneu)
                     _zone_cardio = cam_zone_text(_cam_cardio)
-                    _img_resized = cv2.resize(np.array(display_pil.convert("RGB")), (224, 224)) / 255.0
+                    # Invert ImageNet normalization so heatmaps align with the
+                    # exact 224x224 resize-pad tensor seen by the final models.
+                    _norm_mean = np.asarray([0.485, 0.456, 0.406], dtype=np.float32)[None, :, None, None]
+                    _norm_std = np.asarray([0.229, 0.224, 0.225], dtype=np.float32)[None, :, None, None]
+                    _raw_rgb = _final_tensor.detach().cpu().numpy()[None, ...] * _norm_std + _norm_mean
+                    _img_resized = np.clip(_raw_rgb[0].transpose(1, 2, 0), 0.0, 1.0)
+                    _final_pdf = generate_final_ensemble_pdf(
+                        original_pil, _f_pneu, _f_cardio, _img_resized,
+                        _cam_pneu, _cam_cardio, _zone_pneu, _zone_cardio,
+                        uploaded_file.name,
+                    )
+                    st.session_state["final_ensemble_pdf_bytes"] = _final_pdf.getvalue()
+                    st.session_state["final_ensemble_pdf_name"] = (
+                        f"EXACT_CXR_EnsembleE_{datetime.datetime.now().strftime('%Y%m%d_%H%M%S')}.pdf"
+                    )
 
                 fc1, fc2 = st.columns(2)
                 with fc1:
@@ -1846,11 +1932,11 @@ if uploaded_file is not None:
                 )
                 zc1, zc2, zc3 = st.columns(3)
                 with zc1:
-                    st.markdown("<div class='panel-label'>Original X-ray</div>", unsafe_allow_html=True)
+                    st.markdown("<div class='panel-label'>Original uploaded X-ray</div>", unsafe_allow_html=True)
                     st.image(
-                        blend_heatmap(_img_resized, np.zeros((224, 224), dtype=np.float32)),
+                        display_pil,
                         use_container_width=True,
-                        caption=f"Input · Pneumonia {_f_pneu:.1%} · Cardiomegaly {_f_cardio:.1%}",
+                        caption=f"Original input · Pneumonia {_f_pneu:.1%} · Cardiomegaly {_f_cardio:.1%}",
                     )
                 with zc2:
                     st.markdown("<div class='panel-label'>🔴 Pneumonia — defect location</div>", unsafe_allow_html=True)
@@ -1887,16 +1973,11 @@ if uploaded_file is not None:
         if clean_view:
             _render_final_section()
 
-        # --- Legacy Step-11 dashboard (collapsed in clean view) ---
-        _legacy_expander = None
-        if clean_view:
-            _legacy_expander = st.expander(
-                "Technical details (Step-11 pipeline): metadata, gates, stability & PDF",
-                expanded=False,
-            )
-            _legacy_expander.__enter__()
+        # Technical details are intentionally shown directly after the final
+        # Ensemble E result block (no expander), as requested.
+        st.markdown('<div class="section-header">Technical details &amp; quality review</div>', unsafe_allow_html=True)
 
-        # --- Input image display ---
+        # --- Input image display / metadata ---
         st.markdown('<div class="section-header">Input Radiograph</div>', unsafe_allow_html=True)
         ci1, ci2 = st.columns([1, 2])
         with ci1:
@@ -2070,20 +2151,17 @@ if uploaded_file is not None:
                 unsafe_allow_html=True,
             )
 
-        # Supplementary pneumonia saliency (informational)
-        with st.expander("Supplementary: Pneumonia feature saliency (input-gradient on XRV features)", expanded=False):
-            st.markdown(
-                "The pneumonia classifier is a **sklearn LogisticRegression** operating on frozen "
-                "1024-D XRV features. Because there is no end-to-end differentiable path from pixels "
-                "to the LR logit, we display an **input-gradient saliency** of the XRV feature L2-norm. "
-                "This indicates which spatial regions most strongly drive the XRV feature extractor, "
-                "and is *not* an end-to-end pneumonia explanation."
-            )
-            st.image(
-                blend_heatmap(img_resized, pneumo_saliency),
-                use_container_width=True,
-                caption=f"Pneumonia pipeline saliency · Probability = {probs[1]:.1%}",
-            )
+        # Supplementary Step-11 saliency (visible directly after the main results).
+        st.markdown("<div class='panel-label'>Additional technical visualization — legacy Pneumonia feature saliency</div>", unsafe_allow_html=True)
+        st.caption(
+            "This legacy Step-11 saliency visualizes XRV feature sensitivity; "
+            "it is not the final Ensemble E heatmap and is not an end-to-end lesion localization."
+        )
+        st.image(
+            blend_heatmap(img_resized, pneumo_saliency),
+            use_container_width=True,
+            caption=f"Legacy Pneumonia feature saliency · Step-11 score {probs[1]:.1%}",
+        )
 
         st.warning(
             "**Clinical Caution:** The findings above are generated by a research model and "
@@ -2091,65 +2169,22 @@ if uploaded_file is not None:
             "without expert human review. Use of this tool does not replace clinical judgment."
         )
 
-        # =================================================================
-        # FINAL MODEL — Ensemble E (official) + localization heatmaps
-        # (classic order only; in clean view it was rendered at top)
-        # =================================================================
-        if not clean_view:
-            _render_final_section()
-
-        if _legacy_expander is not None:
-            _legacy_expander.__exit__(None, None, None)
-
-        # --- PDF export ---
-        st.markdown('<div class="section-header">Export Clinical Report</div>', unsafe_allow_html=True)
-        st.markdown(f"""
-        <div class="clinical-card" style="background: linear-gradient(135deg, #ffffff 0%, #f0f9ff 100%); border-left: 6px solid #0ea5e9;">
-            <div style="display:flex; align-items:center; gap:14px;">
-                <div style="width:52px; height:52px; border-radius:12px; background: radial-gradient(circle at 50% 40%, #1e293b 0%, #0b1220 100%); display:flex; align-items:center; justify-content:center; box-shadow:0 2px 8px rgba(14,165,233,0.25);">
-                    <img src="{LOGO_DATA_URI}" style="width:40px;height:40px;object-fit:contain;" alt="logo"/>
-                </div>
-                <div style="flex:1;">
-                    <div style="font-weight:800; color:#0f172a; font-size:0.98rem;">Generate &amp; Download Full PDF Report</div>
-                    <p style="color: #475569; font-size: 0.88rem; line-height: 1.55; margin: 4px 0 0 0;">
-                        Full clinical report with the input radiograph, executive decision, real
-                        cardiomegaly + pneumonia probabilities, system audit boards, all three visual
-                        attribution maps, safety gate breakdown, configuration summary, and disclaimer.
-                        Soft-layered with the EXACT-CXR logo watermark on every page.
-                    </p>
-                </div>
-            </div>
-        </div>
-        """, unsafe_allow_html=True)
-
-        try:
-            pdf_buffer = generate_pdf_report(
-                input_image_pil=display_pil,
-                base_cam=base_cam, p_cam=p_cam, diff_map=np.abs(base_cam - p_cam),
-                predicted_disease=predicted_disease, top_prob=float(top_prob),
-                calibrated_conf=float(calibrated_conf), raw_logits=raw_logits,
-                probs=probs, top_idx=int(top_idx),
-                ess_score=float(ess_score), cos_sim=float(cos_sim), ssim_val=float(ssim_val),
-                is_accepted=bool(is_accepted), rejection_reasons=rejection_reasons,
-                qual_score=float(qual_score), lap_var=float(lap_var),
-                contrast_std=float(contrast_std), mean_intensity=float(mean_intensity),
-                img_dims=tuple(img_dims), is_qual_valid=bool(is_qual_valid),
-                temp_scaling=float(temp_scaling), pert_type=pert_type,
-                pert_intensity=float(pert_intensity),
-                t_qual=float(t_qual), t_conf=float(t_conf), t_ess=float(t_ess),
-                cardio_prob=float(cardio_prob), pneumo_prob=float(pneumo_prob),
-            )
-            report_filename = f"EXACT_CXR_Report_{datetime.datetime.now().strftime('%Y%m%d_%H%M%S')}.pdf"
+        # Final-model report download follows results and technical details.
+        st.markdown('<div class="section-header">Download your EXACT-Net result</div>', unsafe_allow_html=True)
+        st.caption("PDF includes the official Ensemble E scores, uploaded X-ray, and both attention heatmaps.")
+        _final_pdf_bytes = st.session_state.get("final_ensemble_pdf_bytes")
+        _final_pdf_name = st.session_state.get("final_ensemble_pdf_name", "EXACT_CXR_EnsembleE_Report.pdf")
+        if _final_pdf_bytes:
             st.download_button(
-                label="Download Full PDF Clinical Report",
-                data=pdf_buffer,
-                file_name=report_filename,
+                label="📄 Download final result PDF",
+                data=_final_pdf_bytes,
+                file_name=_final_pdf_name,
                 mime="application/pdf",
                 use_container_width=True,
+                key="download_final_ensemble_pdf",
             )
-        except Exception as pdf_err:
-            st.error(f"PDF Report Generation Error: {str(pdf_err)}")
-            st.info("The interactive dashboard is unaffected. Please retry or check reportlab installation.")
+        else:
+            st.info("Final Ensemble E PDF is available after successful final-model inference.")
 
         st.markdown("""
 <style>
@@ -2191,26 +2226,9 @@ if uploaded_file is not None:
         st.info("Please verify the uploaded image format and try again.")
 
 else:
-    st.markdown(f"""
-    <div class="clinical-card" style="text-align: center; padding: 48px 32px; background: linear-gradient(135deg, #ffffff 0%, #f0f9ff 100%); border: 2px dashed #bae6fd;">
-        <div style="display:inline-flex; align-items:center; justify-content:center; width:80px; height:80px; border-radius:20px; background: radial-gradient(circle at 50% 40%, #1e293b 0%, #0b1220 100%); box-shadow:0 4px 14px rgba(14,165,233,0.25); margin-bottom:16px;">
-            <img src="{LOGO_DATA_URI}" style="width:60px;height:60px;object-fit:contain;" alt="logo"/>
-        </div>
-        <div style="font-size: 1.3rem; font-weight: 800; color: #0284c7; margin-bottom: 10px; letter-spacing: 0.5px;">
-            ● WAITING FOR RADIOGRAPH INPUT
-        </div>
-        <p style="color: #64748b; margin: 0 auto; max-width: 520px; font-size: 0.95rem; line-height: 1.6;">
-            Upload a frontal chest X-ray image above to run real multi-pathology inference
-            (TorchXRayVision DenseNet-121 for Cardiomegaly + Linear-LR for Pneumonia),
-            quality evaluation, calibration analysis, and attribution stability checks.
-        </p>
-        <div class="feature-list">
-            <span class="feat">Real XRV Cardiomegaly</span>
-            <span class="feat">Real Pneumonia LR</span>
-            <span class="feat">Temperature Calibration</span>
-            <span class="feat">Grad-CAM Stability (ESS)</span>
-            <span class="feat">Quality Gating</span>
-            <span class="feat">PDF Report Export</span>
-        </div>
-    </div>
-    """, unsafe_allow_html=True)
+    st.info(
+        "Upload a frontal chest X-ray above. After the research-use disclaimer, "
+        "EXACT-Net Ensemble E will show Pneumonia and Cardiomegaly scores, "
+        "the input image, two model-attention heatmaps, technical review details, "
+        "and a downloadable PDF report."
+    )

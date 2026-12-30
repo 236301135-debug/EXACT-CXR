@@ -52,14 +52,15 @@ Test prevalence baselines (AUPRC): image 0.011/0.028; patient 0.029/0.060.
 
 ## App interface (`app.py`, updated 2026-12-29 — clean UI)
 
-**Default (clean view ON):** only final-model content shows first —
-🏆 scores (Pneumonia/Cardiomegaly %), original X-ray, Pneumonia +
-Cardiomegaly defect-location heatmaps with zone text, and the final
-performance note. All legacy Step-11 panels (metadata, gates, stability,
-attributions, PDF) sit inside one collapsed expander
-"Technical details (Step-11 pipeline)". Sidebar technical sliders are
-also collapsed into expanders; header reads EXACT-CXR · EXACT-Net · FINAL.
-Toggle OFF in the sidebar for the classic full-dashboard order.
+Page order: model/about card + benchmark summary at top → uploader →
+5-second disclaimer immediately after upload → final Ensemble E scores +
+original X-ray + two Grad-CAM attention overlays with coarse image-region
+text → technical details directly below (not collapsed) → final Ensemble E
+PDF download. Sidebar threshold/calibration controls remain in expanders.
+The heatmaps are attention regions, not lesion segmentation; zone labels say
+image-region only (not anatomical lung localization). Verified with a real
+X-ray upload in browser: all output sections visible in order, final PDF
+successfully downloaded (295 KB), no browser console errors.
 (Previous version below, kept for history:)
 
 ### App interface (`app.py`, updated 2026-12-28)
