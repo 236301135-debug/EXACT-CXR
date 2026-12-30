@@ -53,6 +53,8 @@ BASE_DIR = Path(__file__).resolve().parent
 OUTPUT_DIR = BASE_DIR / "outputs"
 
 CONFIG_PATH = OUTPUT_DIR / "step11_final_model_config.json"
+# Portable JSON is preferred (NumPy-version independent); legacy pickle kept as fallback.
+PNEUMONIA_JSON_PATH = OUTPUT_DIR / "step11_pneumonia_xrv_feature_lr.json"
 PNEUMONIA_MODEL_PATH = OUTPUT_DIR / "step11_pneumonia_xrv_feature_lr.pkl"
 
 XRV_WEIGHTS = "densenet121-res224-all"
@@ -604,17 +606,17 @@ if "boot_complete" not in st.session_state:
 _missing = []
 if not CONFIG_PATH.exists():
     _missing.append(str(CONFIG_PATH))
-if not PNEUMONIA_MODEL_PATH.exists():
-    _missing.append(str(PNEUMONIA_MODEL_PATH))
+if not PNEUMONIA_JSON_PATH.exists() and not PNEUMONIA_MODEL_PATH.exists():
+    _missing.append(f"{PNEUMONIA_JSON_PATH} (portable JSON) or {PNEUMONIA_MODEL_PATH} (legacy pickle)")
 
 if _missing:
     st.error("### ⚠️ Required Step-11 model artifacts are missing")
     for p in _missing:
         st.code(p)
     st.info(
-        "Place `step11_final_model_config.json` and "
-        "`step11_pneumonia_xrv_feature_lr.pkl` inside the `outputs/` "
-        "folder next to this script, then restart."
+        "Place `step11_final_model_config.json` and either "
+        "`step11_pneumonia_xrv_feature_lr.json` (recommended portable format) "
+        "or the legacy `.pkl` artifact inside `outputs/`, then restart."
     )
     st.stop()
 
@@ -625,8 +627,59 @@ def load_config():
         return json.load(f)
 
 
+class PortableStandardScaler:
+    """Minimal inference-only scaler loaded from JSON (no sklearn pickle)."""
+
+    def __init__(self, mean, scale):
+        self.mean_ = np.asarray(mean, dtype=np.float64)
+        self.scale_ = np.asarray(scale, dtype=np.float64)
+        self.n_features_in_ = int(self.mean_.size)
+        if self.scale_.size != self.n_features_in_ or np.any(self.scale_ == 0):
+            raise ValueError("Invalid portable scaler dimensions/scale.")
+
+    def transform(self, values):
+        x = np.asarray(values, dtype=np.float64)
+        if x.ndim != 2 or x.shape[1] != self.n_features_in_:
+            raise ValueError(f"Expected 2D input with {self.n_features_in_} features; got {x.shape}.")
+        return (x - self.mean_) / self.scale_
+
+
+class PortableBinaryLogisticRegression:
+    """Minimal inference-only binary logistic regression loaded from JSON."""
+
+    def __init__(self, coef, intercept, classes):
+        self.coef_ = np.asarray(coef, dtype=np.float64).reshape(1, -1)
+        self.intercept_ = np.asarray([intercept], dtype=np.float64)
+        self.classes_ = np.asarray(classes, dtype=int)
+        self.n_features_in_ = int(self.coef_.shape[1])
+        if self.classes_.tolist() != [0, 1]:
+            raise ValueError(f"Expected binary class order [0,1], got {self.classes_.tolist()}.")
+
+    def predict_proba(self, values):
+        x = np.asarray(values, dtype=np.float64)
+        if x.ndim != 2 or x.shape[1] != self.n_features_in_:
+            raise ValueError(f"Expected 2D input with {self.n_features_in_} features; got {x.shape}.")
+        logits = np.clip(x @ self.coef_[0] + self.intercept_[0], -80.0, 80.0)
+        p1 = 1.0 / (1.0 + np.exp(-logits))
+        return np.column_stack((1.0 - p1, p1))
+
+
 @st.cache_resource
 def load_pneumonia_artifact():
+    # JSON avoids Python/NumPy/scikit-learn pickle ABI incompatibilities on Cloud.
+    if PNEUMONIA_JSON_PATH.exists():
+        with open(PNEUMONIA_JSON_PATH, "r", encoding="utf-8") as f:
+            payload = json.load(f)
+        if payload.get("format") != "exact_cxr_portable_logistic_v1":
+            raise ValueError("Unsupported portable Pneumonia artifact format.")
+        return {
+            "scaler": PortableStandardScaler(**payload["scaler"]),
+            "classifier": PortableBinaryLogisticRegression(**payload["classifier"]),
+            "threshold": float(payload.get("threshold", PNEUMONIA_THRESHOLD_DEFAULT)),
+            "format": payload["format"],
+        }
+
+    # Backward-compatible local fallback for legacy pickle artifact.
     with open(PNEUMONIA_MODEL_PATH, "rb") as f:
         return pickle.load(f)
 

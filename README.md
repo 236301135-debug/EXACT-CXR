@@ -44,6 +44,9 @@ This repo is ready for [share.streamlit.io](https://share.streamlit.io):
 3. Weights-only copies of the 8 final checkpoints live in
    `models_deploy/` (~30 MB each, GitHub-safe) and are loaded
    automatically (full training checkpoints are the local fallback).
+4. The Step-11 Pneumonia scaler/classifier uses portable JSON
+   (`outputs/step11_pneumonia_xrv_feature_lr.json`) to avoid NumPy pickle
+   ABI errors; the legacy pickle remains a local fallback.
 
 Note: Cloud instances have limited RAM (~1 GB class). The app loads the
 Step-11 XRV model plus the 8-member ensemble on first upload; if memory
