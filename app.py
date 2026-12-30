@@ -64,7 +64,11 @@ PNEUMONIA_THRESHOLD_DEFAULT = 0.40
 # =====================================================================
 # LOGO LOADER
 # =====================================================================
-LOGO_PATH = r"gemini-svg.png"
+# Portable logo resolution (GitHub/Streamlit Cloud safe):
+# 1) repo-root gemini-svg.png (tracked), 2) legacy local Downloads path.
+_REPO_LOGO = BASE_DIR / "gemini-svg.png"
+_LEGACY_LOGO = Path(r"C:\Users\NIELIT\Downloads\gemini-svg.png")
+LOGO_PATH = str(_REPO_LOGO if _REPO_LOGO.exists() else _LEGACY_LOGO)
 LOGO_FALLBACK_PATH = LOGO_PATH
 _LOGO_CACHE = {"png_bytes": None}
 
@@ -1439,19 +1443,28 @@ with st.sidebar:
     </div>
     """, unsafe_allow_html=True)
 
-    st.markdown("<div class='side-section'>Safety Thresholds</div>", unsafe_allow_html=True)
-    t_qual = st.slider("Min Image Quality (T_qual)", 0.0, 1.0, 0.45, 0.05)
-    t_conf = st.slider("Min Calibrated Confidence (T_conf)", 0.50, 1.0, 0.70, 0.05)
-    t_ess = st.slider("Min Explanation Stability (T_ess)", 0.0, 1.0, 0.65, 0.05)
+    st.markdown("<div class='side-section'>🏆 Display — Final Results First</div>", unsafe_allow_html=True)
+    clean_view = st.checkbox(
+        "Clean view: FINAL results only at top",
+        value=True,
+        help="ON (default): scores + localization images first; Step-11 technical "
+             "panels collapsed below. OFF: classic full dashboard order.",
+    )
+
+    with st.expander("Safety thresholds (Step-11 gate)", expanded=False):
+        t_qual = st.slider("Min Image Quality (T_qual)", 0.0, 1.0, 0.45, 0.05)
+        t_conf = st.slider("Min Calibrated Confidence (T_conf)", 0.50, 1.0, 0.70, 0.05)
+        t_ess = st.slider("Min Explanation Stability (T_ess)", 0.0, 1.0, 0.65, 0.05)
 
     st.markdown("<hr style='margin: 18px 0;'>", unsafe_allow_html=True)
     st.markdown("<div class='side-section'>Model & Perturbation</div>", unsafe_allow_html=True)
-    temp_scaling = st.slider("Temperature Scaling (T)", 0.5, 3.0, 1.35, 0.05)
-    pert_type = st.selectbox(
-        "Perturbation Engine Mode",
-        ["Gaussian Noise", "Micro Rotation", "Contrast Shift", "All Combined"],
-    )
-    pert_intensity = st.slider("Perturbation Intensity", 0.1, 3.0, 1.0, 0.1)
+    with st.expander("Calibration & perturbation (Step-11)", expanded=False):
+        temp_scaling = st.slider("Temperature Scaling (T)", 0.5, 3.0, 1.35, 0.05)
+        pert_type = st.selectbox(
+            "Perturbation Engine Mode",
+            ["Gaussian Noise", "Micro Rotation", "Contrast Shift", "All Combined"],
+        )
+        pert_intensity = st.slider("Perturbation Intensity", 0.1, 3.0, 1.0, 0.1)
 
     st.markdown("<hr style='margin: 18px 0;'>", unsafe_allow_html=True)
     st.markdown("<div class='side-section'>Model Artifacts</div>", unsafe_allow_html=True)
@@ -1515,6 +1528,114 @@ PATHOLOGIES = ["Cardiomegaly", "Pneumonia"]
 
 
 # =====================================================================
+# FINAL MODEL (Ensemble E) — added 2026-12-28, additive section.
+# Official final predictor: see FINAL_MODEL.md / src/final_predictor.py.
+# Localization = Grad-CAM from EXACT-Net v1 head (Exp06 best) on the
+# final-model preprocessing path. Research use only.
+# =====================================================================
+# Weights-only deploy copies (GitHub/Streamlit-Cloud safe) preferred;
+# full training checkpoints used as fallback when present locally.
+def _final_member(arch, deploy_name, full_rel):
+    deploy = BASE_DIR / "models_deploy" / deploy_name
+    return (arch, deploy if deploy.exists() else BASE_DIR / full_rel)
+
+
+FINAL_MEMBERS = [
+    _final_member("exactnet_v1", "exp06_best.pth", "outputs/checkpoints/experiment_06/best_exactnet_v1.pth"),
+    _final_member("exactnet_v1", "exp06_last.pth", "outputs/checkpoints/experiment_06/last_exactnet_v1.pth"),
+    _final_member("densenet121_baseline", "exp07_best.pth", "outputs/checkpoints/experiment_07/best_densenet121.pth"),
+    _final_member("densenet121_baseline", "exp07_last.pth", "outputs/checkpoints/experiment_07/last_densenet121.pth"),
+    _final_member("exactnet_relu", "exp08_best.pth", "outputs/checkpoints/experiment_08/best_exactnet_relu.pth"),
+    _final_member("exactnet_relu", "exp08_last.pth", "outputs/checkpoints/experiment_08/last_exactnet_relu.pth"),
+    _final_member("exactnet_v1", "exp09_best.pth", "outputs/checkpoints/experiment_09/best_exactnet_unc.pth"),
+    _final_member("exactnet_v1", "exp09_last.pth", "outputs/checkpoints/experiment_09/last_exactnet_unc.pth"),
+]
+FINAL_CLASS_ORDER = ["Pneumonia", "Cardiomegaly"]  # model logit order
+FINAL_PRESENT = all(p.exists() for _, p in FINAL_MEMBERS)
+
+
+@st.cache_resource
+def load_final_ensemble():
+    from src.model import create_model as _create_baseline
+    from src.model_experiment05 import create_model as _create_v1
+    from src.model_experiment08 import create_model as _create_relu
+
+    factories = {
+        "exactnet_v1": _create_v1,
+        "exactnet_relu": _create_relu,
+        "densenet121_baseline": _create_baseline,
+    }
+    models = []
+    for arch, path in FINAL_MEMBERS:
+        ckpt = torch.load(path, map_location=DEVICE, weights_only=False)
+        m = factories[arch](pretrained=False)
+        m.load_state_dict(ckpt["model_state_dict"], strict=True)
+        m.to(DEVICE).eval()
+        models.append(m)
+    return models
+
+
+def final_preprocess_tensor(pil_img):
+    """Exact training eval preprocessing (augmentation.eval_transform)."""
+    from src.augmentation import eval_transform
+
+    return eval_transform(pil_img.copy()).to(DEVICE)
+
+
+@torch.no_grad()
+def final_ensemble_probs(models, tensor):
+    batch = tensor.unsqueeze(0) if tensor.dim() == 3 else tensor
+    acc = None
+    for m in models:
+        p = torch.sigmoid(m(batch)).detach().cpu().numpy()
+        acc = p if acc is None else acc + p
+    return (acc / len(models))[0]  # [Pneumonia, Cardiomegaly]
+
+
+def final_gradcam(model, tensor, class_idx):
+    """Grad-CAM (hooks on EXACT-Net features.denseblock4) -> 224x224 CAM."""
+    store = {}
+
+    def fwd(mod, inp, out):
+        store["act"] = out
+
+    def bwd(mod, grad_in, grad_out):
+        store["grad"] = grad_out[0]
+
+    target = model.features.denseblock4
+    h1 = target.register_forward_hook(fwd)
+    h2 = target.register_full_backward_hook(bwd)
+    try:
+        model.zero_grad(set_to_none=True)
+        inp = tensor.unsqueeze(0).clone().detach().requires_grad_(True)
+        out = model(inp)
+        score = out[0, class_idx]
+        score.backward()
+        act = store["act"].detach().cpu().numpy()[0]
+        grad = store["grad"].detach().cpu().numpy()[0]
+        w = grad.mean(axis=(1, 2))
+        cam = np.maximum(np.tensordot(w, act, axes=(0, 0)), 0)
+        if cam.max() > 0:
+            cam = cam / cam.max()
+        return cv2.resize(cam.astype(np.float32), (224, 224))
+    finally:
+        h1.remove()
+        h2.remove()
+
+
+def cam_zone_text(cam):
+    """Coarse anatomical zone of the CAM centroid (display aid only)."""
+    h, w = cam.shape
+    ys, xs = np.nonzero(cam > 0.30 * cam.max())
+    if len(xs) == 0:
+        return "No focal hotspot above display threshold."
+    cx, cy = float(xs.mean()) / w, float(ys.mean()) / h
+    side = "left" if cx < 0.42 else ("right" if cx > 0.58 else "central")
+    vert = "upper" if cy < 0.38 else ("lower" if cy > 0.62 else "mid")
+    return f"Hotspot centroid: {vert}-{side} lung zone (x={cx:.2f}, y={cy:.2f})."
+
+
+# =====================================================================
 # HERO + UPLOADER
 # =====================================================================
 st.markdown(f"""
@@ -1524,10 +1645,10 @@ st.markdown(f"""
     </div>
     <div class="hero-text-block">
         <div class="hero-title">
-            <span>EXACT-CXR</span> <span class="accent">Clinical Safety Engine</span>
-            <span class="hero-badge">v7.3</span>
+            <span>EXACT-CXR</span> <span class="accent">EXACT-Net</span>
+            <span class="hero-badge">FINAL</span>
         </div>
-        <p class="hero-subtitle">Explanation-Stable, Confidence-Aware &amp; Cross-Domain Chest X-Ray Diagnostic Gate (TorchXRayVision DenseNet-121 + Pneumonia LR)</p>
+        <p class="hero-subtitle">Pneumonia &amp; Cardiomegaly scores with defect-location heatmaps · Ensemble E (official) · Research use only</p>
     </div>
 </div>
 """, unsafe_allow_html=True)
@@ -1618,6 +1739,109 @@ if uploaded_file is not None:
         if st.session_state.get("toast_fired_for") != _run_id:
             st.toast("Analysis complete — results ready below.", icon="✅")
             st.session_state["toast_fired_for"] = _run_id
+
+        # =================================================================
+        # CLEAN VIEW (default ON): FINAL results first — scores + images.
+        # Legacy Step-11 panels are rendered later inside one expander.
+        # Defined here as a reusable callable; invoked again below.
+        # =================================================================
+        def _render_final_section():
+            st.markdown('<div class="section-header">🏆 FINAL MODEL — EXACT-Net Ensemble E (Official)</div>', unsafe_allow_html=True)
+            if not FINAL_PRESENT:
+                st.error(
+                    "Final Ensemble E checkpoints are missing under "
+                    "`outputs/checkpoints/experiment_06..09/`. "
+                    "The Step-11 results below remain available."
+                )
+                return
+            try:
+                with st.spinner("Running FINAL Ensemble E (8 checkpoints) + Grad-CAM localization..."):
+                    _final_models = load_final_ensemble()
+                    _final_tensor = final_preprocess_tensor(original_pil)
+                    _fprobs = final_ensemble_probs(_final_models, _final_tensor)
+                    _f_pneu, _f_cardio = float(_fprobs[0]), float(_fprobs[1])
+                    _cam_pneu = final_gradcam(_final_models[0], _final_tensor, 0)
+                    _cam_cardio = final_gradcam(_final_models[0], _final_tensor, 1)
+                    _zone_pneu = cam_zone_text(_cam_pneu)
+                    _zone_cardio = cam_zone_text(_cam_cardio)
+                    _img_resized = cv2.resize(np.array(display_pil.convert("RGB")), (224, 224)) / 255.0
+
+                fc1, fc2 = st.columns(2)
+                with fc1:
+                    st.markdown(f"""
+                    <div class="path-card">
+                        <div class="p-name">🏆 FINAL · Pneumonia (Ensemble E)</div>
+                        <div class="p-value">{_f_pneu:.1%}</div>
+                        <div class="p-logit">EXACT-Net ensemble score · research use only</div>
+                    </div>
+                    """, unsafe_allow_html=True)
+                with fc2:
+                    st.markdown(f"""
+                    <div class="path-card">
+                        <div class="p-name">🏆 FINAL · Cardiomegaly (Ensemble E)</div>
+                        <div class="p-value">{_f_cardio:.1%}</div>
+                        <div class="p-logit">EXACT-Net ensemble score · research use only</div>
+                    </div>
+                    """, unsafe_allow_html=True)
+
+                st.markdown(
+                    "<div style='font-size:0.9rem; color:#1e293b;'><strong>Where is the defect?</strong> "
+                    "Hot regions show the image areas driving each final-model score "
+                    "(Grad-CAM from the EXACT-Net head; the score itself is the 8-model ensemble average). "
+                    "Red = strongest contribution.</div>",
+                    unsafe_allow_html=True,
+                )
+                zc1, zc2, zc3 = st.columns(3)
+                with zc1:
+                    st.markdown("<div class='panel-label'>Original X-ray</div>", unsafe_allow_html=True)
+                    st.image(
+                        blend_heatmap(_img_resized, np.zeros((224, 224), dtype=np.float32)),
+                        use_container_width=True,
+                        caption=f"Input · Pneumonia {_f_pneu:.1%} · Cardiomegaly {_f_cardio:.1%}",
+                    )
+                with zc2:
+                    st.markdown("<div class='panel-label'>🔴 Pneumonia — defect location</div>", unsafe_allow_html=True)
+                    st.image(
+                        blend_heatmap(_img_resized, _cam_pneu),
+                        use_container_width=True,
+                        caption=f"Pneumonia heatmap · Score {_f_pneu:.1%}",
+                    )
+                    st.markdown(
+                        f"<div style='text-align:center; font-size:0.85rem; color:#475569;'>{_zone_pneu}</div>",
+                        unsafe_allow_html=True,
+                    )
+                with zc3:
+                    st.markdown("<div class='panel-label'>🔴 Cardiomegaly — defect location</div>", unsafe_allow_html=True)
+                    st.image(
+                        blend_heatmap(_img_resized, _cam_cardio),
+                        use_container_width=True,
+                        caption=f"Cardiomegaly heatmap · Score {_f_cardio:.1%}",
+                    )
+                    st.markdown(
+                        f"<div style='text-align:center; font-size:0.85rem; color:#475569;'>{_zone_cardio}</div>",
+                        unsafe_allow_html=True,
+                    )
+                st.info(
+                    "FINAL Ensemble E untouched-test performance: image AUROC "
+                    "Pneumonia 0.719 / Cardiomegaly 0.833; patient-max 0.840 / 0.883. "
+                    "Heatmaps indicate model attention regions for review — NOT segmentations "
+                    "or confirmed lesion locations. Research use only."
+                )
+            except Exception as final_err:
+                st.error(f"Final Ensemble E section failed: {final_err}")
+                st.info("Step-11 results below remain available.")
+
+        if clean_view:
+            _render_final_section()
+
+        # --- Legacy Step-11 dashboard (collapsed in clean view) ---
+        _legacy_expander = None
+        if clean_view:
+            _legacy_expander = st.expander(
+                "Technical details (Step-11 pipeline): metadata, gates, stability & PDF",
+                expanded=False,
+            )
+            _legacy_expander.__enter__()
 
         # --- Input image display ---
         st.markdown('<div class="section-header">Input Radiograph</div>', unsafe_allow_html=True)
@@ -1813,6 +2037,16 @@ if uploaded_file is not None:
             "**must be confirmed by a qualified radiologist**. Do not act on these results "
             "without expert human review. Use of this tool does not replace clinical judgment."
         )
+
+        # =================================================================
+        # FINAL MODEL — Ensemble E (official) + localization heatmaps
+        # (classic order only; in clean view it was rendered at top)
+        # =================================================================
+        if not clean_view:
+            _render_final_section()
+
+        if _legacy_expander is not None:
+            _legacy_expander.__exit__(None, None, None)
 
         # --- PDF export ---
         st.markdown('<div class="section-header">Export Clinical Report</div>', unsafe_allow_html=True)

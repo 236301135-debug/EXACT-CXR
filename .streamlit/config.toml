@@ -1,0 +1,11 @@
+[browser]
+headless = true
+
+[server]
+headless = true
+enableXsrfProtection = true
+maxUploadSize = 20
+
+[theme]
+base = "light"
+primaryColor = "#0ea5e9"
