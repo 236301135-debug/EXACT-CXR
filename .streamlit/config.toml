@@ -1,6 +1,6 @@
 [server]
 headless = true
-enableXsrfProtection = true
+enableXsrfProtection = false
 maxUploadSize = 20
 
 [theme]

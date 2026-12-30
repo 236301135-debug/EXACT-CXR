@@ -4,6 +4,7 @@ streamlit==1.45.1
 torch==2.14.1
 torchvision==0.29.1
 numpy==1.26.4
+pyarrow==9.0.0
 pillow
 opencv-python-headless==4.11.0.86
 reportlab
