@@ -52,17 +52,20 @@ Test prevalence baselines (AUPRC): image 0.011/0.028; patient 0.029/0.060.
 
 ## App interface (`app.py`, updated 2026-12-29 — clean UI)
 
-Page order: model/about card + benchmark summary at top → uploader →
-5-second disclaimer immediately after upload → final Ensemble E scores +
-original X-ray + two Grad-CAM attention overlays with coarse image-region
-text → technical details directly below (not collapsed) → final Ensemble E
-PDF download. Sidebar threshold/calibration controls remain in expanders.
-The heatmaps are attention regions, not lesion segmentation; the 3×3 image-grid
-hotspot box is coarse and not validated anatomical localization. Scores are
-uncalibrated. Validation-derived cutoffs are exploratory flags only; “not
-flagged” must never be shown/interpreted as “no disorder” or a rule-out.
-Verified with real X-ray browser upload: disclaimer, final scores, overlays,
-technical details, and final PDF all displayed/downloaded; no console errors.
+Page order: logo + model details/benchmark → uploader → 5-second disclaimer →
+final Ensemble E scores + original X-ray + two gridded Grad-CAM overlays →
+full technical parameters directly (input quality, tensor/preprocessing,
+all 8 ensemble members, Grad-CAM layer/resolution, validation cutoff
+sens/spec, held-out test AUROC/AUPRC CIs and positive counts, weak-label
+caveats) → final Ensemble E PDF with logo, scores, technical table, input,
+and both heatmaps. No technical expander.
+
+Scores are uncalibrated. Validation cutoffs are exploratory, low-sensitivity
+flags only; “not flagged” must never be interpreted as “no disorder” or a
+rule-out. Heatmaps are coarse image attention, not lesion segmentation or
+validated anatomical localization.
+Verified in browser using a real X-ray: full sequence rendered, no console
+errors, final PDF downloaded successfully (~1.29 MB).
 (Previous version below, kept for history:)
 
 ### App interface (`app.py`, updated 2026-12-28)

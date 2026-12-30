@@ -27,10 +27,30 @@ from src.augmentation import eval_transform
 from src.final_predictor import CLASS_NAMES, MEMBERS, load_final_ensemble
 
 BASE_DIR = Path(__file__).resolve().parent
+LOGO_PATH = BASE_DIR / "gemini-svg.png"
 DEVICE = torch.device("cpu")
 # Exploratory image-level F1 cutoffs derived from validation only. Validation
 # sensitivity was low; these flags are not diagnostic and cannot rule out disease.
 EXPLORATORY_CUTOFFS = {"Pneumonia": 0.176866194125, "Cardiomegaly": 0.4862473828125}
+VALIDATION_CUTOFF_STATS = {
+    "Pneumonia": {"sensitivity": 0.118, "specificity": 0.990, "positives": 17},
+    "Cardiomegaly": {"sensitivity": 0.150, "specificity": 0.990, "positives": 60},
+}
+OFFICIAL_TEST_STATS = {
+    "Pneumonia": {"image_auroc": 0.719, "image_ci": "0.615–0.805", "image_auprc": 0.038,
+                  "patient_max_auroc": 0.840, "patient_ci": "0.735–0.926", "patient_max_auprc": 0.189,
+                  "test_positive_images": 23, "test_positive_patients": 17},
+    "Cardiomegaly": {"image_auroc": 0.833, "image_ci": "0.773–0.881", "image_auprc": 0.173,
+                     "patient_max_auroc": 0.883, "patient_ci": "0.827–0.932", "patient_max_auprc": 0.345,
+                     "test_positive_images": 58, "test_positive_patients": 36},
+}
+ENSEMBLE_MEMBER_LABELS = [
+    "EXACT-Net v1 · Exp06 best", "EXACT-Net v1 · Exp06 last",
+    "DenseNet121 baseline · Exp07 best", "DenseNet121 baseline · Exp07 last",
+    "EXACT-Net + ReLU · Exp08 best", "EXACT-Net + ReLU · Exp08 last",
+    "EXACT-Net clean-label ASL · Exp09 best", "EXACT-Net clean-label ASL · Exp09 last",
+]
+LOGO_PATH = BASE_DIR / "gemini-svg.png"
 
 st.set_page_config(
     page_title="EXACT-CXR | EXACT-Net",
@@ -57,6 +77,11 @@ st.markdown("""
   .footer {text-align:center; color:#64748b; font-size:.78rem; border-top:1px solid #e2e8f0; margin-top:2rem; padding-top:1rem;}
 </style>
 """, unsafe_allow_html=True)
+
+if LOGO_PATH.exists():
+    _logo_col, _brand_col = st.columns([0.11, 0.89], vertical_alignment="center")
+    with _logo_col:
+        st.image(str(LOGO_PATH), width=72)
 
 
 @st.cache_resource
@@ -148,13 +173,17 @@ def classify_flag(name: str, score: float) -> str:
 
 
 def make_final_pdf(original: Image.Image, filename: str, scores: dict,
-                   heatmaps: dict, regions: dict) -> bytes:
+                   heatmaps: dict, regions: dict, technical: dict) -> bytes:
     buf = io.BytesIO()
     doc = SimpleDocTemplate(buf, pagesize=A4, rightMargin=16*mm, leftMargin=16*mm,
                             topMargin=16*mm, bottomMargin=16*mm,
                             title="EXACT-CXR Ensemble E Research Output")
     styles = getSampleStyleSheet()
-    story = [
+    story = []
+    if LOGO_PATH.exists():
+        logo_buf = io.BytesIO(LOGO_PATH.read_bytes())
+        story.append(PDFImage(logo_buf, width=22*mm, height=22*mm))
+    story += [
         Paragraph("EXACT-CXR · EXACT-Net", styles["Title"]),
         Paragraph("Official predictor: Ensemble E (8-checkpoint average)", styles["Heading2"]),
         Paragraph("Research-use output only. Scores are uncalibrated model scores, not clinical risks. "
@@ -174,7 +203,18 @@ def make_final_pdf(original: Image.Image, filename: str, scores: dict,
         ("BACKGROUND", (0,1), (-1,-1), colors.HexColor("#f8fafc")),
         ("PADDING", (0,0), (-1,-1), 7),
     ]))
-    story += [table, Spacer(1, 12), Paragraph("Original uploaded image", styles["Heading2"])]
+    story += [table, Spacer(1, 10), Paragraph("Technical parameters & benchmark", styles["Heading2"])]
+    tech_rows = [[Paragraph("Parameter", styles["BodyText"]), Paragraph("Value", styles["BodyText"])]]
+    for key, value in technical.items():
+        tech_rows.append([Paragraph(str(key), styles["BodyText"]), Paragraph(str(value), styles["BodyText"])])
+    tech_table = Table(tech_rows, colWidths=[48*mm, 122*mm], repeatRows=1)
+    tech_table.setStyle(TableStyle([
+        ("BACKGROUND", (0,0), (-1,0), colors.HexColor("#e2e8f0")),
+        ("GRID", (0,0), (-1,-1), .35, colors.HexColor("#cbd5e1")),
+        ("VALIGN", (0,0), (-1,-1), "TOP"),
+        ("PADDING", (0,0), (-1,-1), 5),
+    ]))
+    story += [tech_table, Spacer(1, 10), Paragraph("Original uploaded image", styles["Heading2"])]
     img_buf = io.BytesIO()
     original.convert("RGB").save(img_buf, format="PNG")
     img_buf.seek(0)
@@ -192,8 +232,15 @@ def make_final_pdf(original: Image.Image, filename: str, scores: dict,
 
 
 # ---------------------- PAGE HEADER / MODEL CARD -----------------------
+_logo_col, _hero_col = st.columns([0.12, 0.88], vertical_alignment="center")
+with _logo_col:
+    if LOGO_PATH.exists():
+        st.image(str(LOGO_PATH), width=86)
+with _hero_col:
+    st.markdown("""
+    <div class="hero"><h1>EXACT-CXR · EXACT-Net</h1><p>Official final predictor: Ensemble E · Pneumonia &amp; Cardiomegaly research scores</p></div>
+    """, unsafe_allow_html=True)
 st.markdown("""
-<div class="hero"><h1>EXACT-CXR · EXACT-Net</h1><p>Official final predictor: Ensemble E · Pneumonia &amp; Cardiomegaly research scores</p></div>
 <div class="model-card">
   <strong>Model:</strong> 8-checkpoint probability ensemble (EXACT-Net variants + DenseNet121 baseline).<br>
   <strong>Held-out benchmark:</strong> image AUROC Pneumonia 0.719 / Cardiomegaly 0.833 · patient-max 0.840 / 0.883.<br>
@@ -250,7 +297,32 @@ try:
         processed_rgb = np.clip((image_array * std + mean).transpose(1, 2, 0), 0, 1)
         heatmaps = {name: make_attention_overlay(processed_rgb, cams[name]) for name in CLASS_NAMES}
         regions = {name: region_description(cams[name]) for name in CLASS_NAMES}
-        pdf_data = make_final_pdf(display, uploaded.name, scores, heatmaps, regions)
+        gray = np.asarray(display.convert("L"), dtype=np.float32)
+        quality = {
+            "Laplacian variance": float(cv2.Laplacian(gray, cv2.CV_32F).var()),
+            "Grayscale contrast SD": float(gray.std()),
+            "Grayscale mean intensity": float(gray.mean()),
+        }
+        member_names = [Path(path).name for _arch, path in MEMBERS]
+        technical = {
+            "Input size / mode": f"{display.width}×{display.height} px / {display.mode}",
+            "Model input tensor": f"{tuple(tensor.shape)} · {tensor.dtype} · range [{tensor.min().item():.3f}, {tensor.max().item():.3f}]",
+            "Preprocessing": "Grayscale → aspect-preserving resize/pad 224×224 → RGB → ImageNet normalization",
+            "Ensemble": "8 checkpoint probability average; class order Pneumonia, Cardiomegaly",
+            "Ensemble checkpoint members": ", ".join(member_names),
+            "Localization method": "Grad-CAM from EXACT-Net v1 denseblock4 (one ensemble member); last feature map 7×7, upsampled to 224×224",
+            "Localization limitation": "Coarse attention only; not a lesion mask or validated anatomical location",
+            "Score interpretation": "Uncalibrated model score; not a clinical probability or diagnosis",
+            "Pneumonia validation cutoff / Sens / Spec": f"{EXPLORATORY_CUTOFFS['Pneumonia']:.3f} / {VALIDATION_CUTOFF_STATS['Pneumonia']['sensitivity']:.3f} / {VALIDATION_CUTOFF_STATS['Pneumonia']['specificity']:.3f} (n+={VALIDATION_CUTOFF_STATS['Pneumonia']['positives']})",
+            "Cardiomegaly validation cutoff / Sens / Spec": f"{EXPLORATORY_CUTOFFS['Cardiomegaly']:.3f} / {VALIDATION_CUTOFF_STATS['Cardiomegaly']['sensitivity']:.3f} / {VALIDATION_CUTOFF_STATS['Cardiomegaly']['specificity']:.3f} (n+={VALIDATION_CUTOFF_STATS['Cardiomegaly']['positives']})",
+            "Input Laplacian variance": f"{quality['Laplacian variance']:.2f}",
+            "Input grayscale contrast SD": f"{quality['Grayscale contrast SD']:.2f}",
+            "Input grayscale mean": f"{quality['Grayscale mean intensity']:.2f}",
+            "Official held-out test image AUROC": "Pneumonia 0.719 [0.615–0.805]; Cardiomegaly 0.833 [0.773–0.881]",
+            "Official held-out test patient-max AUROC": "Pneumonia 0.840 [0.735–0.926]; Cardiomegaly 0.883 [0.827–0.932]",
+            "Weak-label limitation": "NIH report-derived labels; unannotated does not mean disease absent",
+        }
+        pdf_data = make_final_pdf(display, uploaded.name, scores, heatmaps, regions, technical)
 except Exception as exc:
     st.error("Final model inference failed. Check the deployment log for details.")
     st.exception(exc)
@@ -283,22 +355,42 @@ st.caption("The 3×3 grid/contour is a coarse visualization of Grad-CAM from one
            "Scores are averaged across the 8-member ensemble. It is not a lesion mask; localization accuracy has not been validated.")
 
 # ------------------------ TECHNICAL DETAILS ---------------------------
-st.markdown('<div class="section-title">Technical details</div>', unsafe_allow_html=True)
+st.markdown('<div class="section-title">Technical details &amp; full result parameters</div>', unsafe_allow_html=True)
 t1, t2, t3 = st.columns(3)
 with t1:
-    st.markdown("**Model**")
-    st.write("EXACT-Net Ensemble E · 8 checkpoints")
-    st.write("Outputs: Pneumonia, Cardiomegaly")
+    st.markdown("**Input & preprocessing**")
+    st.write(f"File: {uploaded.name}")
+    st.write(f"Original: {original.width} × {original.height} px · mode {original.mode}")
+    st.write(f"Tensor: {tuple(tensor.shape)} · {tensor.dtype} · range [{tensor.min().item():.3f}, {tensor.max().item():.3f}]")
+    st.write(f"Laplacian variance: {quality['Laplacian variance']:.2f}")
+    st.write(f"Grayscale mean / contrast SD: {quality['Grayscale mean intensity']:.2f} / {quality['Grayscale contrast SD']:.2f}")
 with t2:
-    st.markdown("**Input / preprocessing**")
-    st.write(f"Original size: {original.width} × {original.height} px")
-    st.write("Grayscale → aspect-preserving resize/pad 224×224 → RGB → ImageNet normalization")
+    st.markdown("**Score & cutoff interpretation**")
+    st.write("Scores are uncalibrated ensemble outputs—not clinical probabilities.")
+    st.write(f"Pneumonia cutoff {EXPLORATORY_CUTOFFS['Pneumonia']:.3f}: validation sensitivity {VALIDATION_CUTOFF_STATS['Pneumonia']['sensitivity']:.1%}, specificity {VALIDATION_CUTOFF_STATS['Pneumonia']['specificity']:.1%} (17 positive images).")
+    st.write(f"Cardiomegaly cutoff {EXPLORATORY_CUTOFFS['Cardiomegaly']:.3f}: validation sensitivity {VALIDATION_CUTOFF_STATS['Cardiomegaly']['sensitivity']:.1%}, specificity {VALIDATION_CUTOFF_STATS['Cardiomegaly']['specificity']:.1%} (60 positive images).")
+    st.write("Cutoffs are exploratory only. Below cutoff ≠ disease absent; this model has no normal/no-disorder class.")
 with t3:
-    st.markdown("**Score interpretation**")
-    st.write("Uncalibrated model outputs; cutoffs are exploratory validation F1 cutoffs.")
-    st.write("A below-cutoff score does not rule out disease; no ‘normal/no disorder’ class is trained.")
-st.warning("NIH report-derived labels are weak labels: an unannotated finding is not a verified negative. "
-            "Research prototype only; clinician review is required.")
+    st.markdown("**Localization method & limits**")
+    st.write("Grad-CAM from one differentiable EXACT-Net member (denseblock4); final score averages 8 members.")
+    st.write("Feature map is 7×7, resized for display; 3×3 grid/contour is coarse attention only.")
+    st.write("Heatmap region is not a lesion mask, anatomical localization, or validated explanation.")
+
+st.markdown("**Ensemble members**")
+st.table([{"Member": i + 1, "Architecture": arch, "Checkpoint": Path(path).name}
+          for i, (arch, path) in enumerate(MEMBERS)])
+
+st.markdown("**Official held-out benchmark (test set; unrelated to this uploaded image)**")
+st.table([
+    {"Target": name, "Image AUROC [95% CI]": f"{stats['image_auroc']:.3f} [{stats['image_ci']}]",
+     "Image AUPRC": f"{stats['image_auprc']:.3f}",
+     "Patient-max AUROC [95% CI]": f"{stats['patient_max_auroc']:.3f} [{stats['patient_ci']}]",
+     "Patient-max AUPRC": f"{stats['patient_max_auprc']:.3f}",
+     "Test positives": f"{stats['test_positive_images']} images / {stats['test_positive_patients']} patients"}
+    for name, stats in OFFICIAL_TEST_STATS.items()
+])
+st.warning("NIH labels are report-derived weak labels: an unannotated finding is not a verified negative. "
+            "A low score cannot rule out disease. This research prototype must not guide care without qualified clinician review.")
 
 # ------------------------------- PDF ----------------------------------
 st.markdown('<div class="section-title">Download report</div>', unsafe_allow_html=True)

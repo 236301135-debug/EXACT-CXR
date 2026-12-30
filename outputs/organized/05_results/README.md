@@ -35,8 +35,11 @@ Upload a frontal chest X-ray (PNG/JPG/TIF). The UI order is:
 3. A 5-second research-use disclaimer immediately after upload.
 4. Final Ensemble E Pneumonia/Cardiomegaly scores, original X-ray, and two
    Grad-CAM attention heatmaps with coarse image-region labels.
-5. Technical details shown directly below (not hidden in an expander).
-6. Downloadable final Ensemble E PDF with scores and heatmaps.
+5. Full technical details shown directly below (input quality/preprocessing,
+   all ensemble members, Grad-CAM layer/resolution, validation cutoff
+   sensitivity/specificity, test metrics/CIs/counts, label limitations).
+6. Downloadable branded PDF with logo, final scores, technical table, input,
+   and both heatmap overlays.
 
 Heatmaps show coarse 3×3 image-grid model-attention regions, not lesion
 segmentations or confirmed anatomical findings. Scores are uncalibrated;
